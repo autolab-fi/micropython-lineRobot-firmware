@@ -80,3 +80,13 @@ class BenchTest(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, 'shutdown failed'):
             bench.silence(self.outputs)
         self.assertEqual(self.robot.in4.value, 0)
+
+    def test_slow_drift_accumulates(self):
+        def creep(ms):
+            self.now += ms
+            if self.now > 450:
+                self.robot.encoder_position_left += 5
+        bench.time.sleep_ms = creep
+        with self.assertRaisesRegex(RuntimeError, 'Encoder activity'):
+            bench.trial(self.robot, 40, wheels_lifted=True)
+        self.assertEqual(self.now, 1800)

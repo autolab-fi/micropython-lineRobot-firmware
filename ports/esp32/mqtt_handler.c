@@ -12,6 +12,7 @@
 #include "esp_timer.h"
 #include "esp_random.h"
 #include "esp_attr.h"
+#include "esp_system.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -797,6 +798,18 @@ static void process_system_input_message(esp_mqtt_client_handle_t client, const 
             && strcmp(command->valuestring, "battery-status") != 0) {
             esp_mqtt_client_publish(client, MQTT_SYSTEM_OUTPUT_TOPIC,
                 "{\"status\":\"error\",\"message\":\"WiFi maintenance in progress\"}", 0, 1, 0);
+        } else if (strcmp(command->valuestring, "memory-status") == 0) {
+            char report[256];
+            int len = snprintf(report, sizeof(report),
+                "{\"msg\":\"memory-status\",\"boot_id\":\"%s\",\"heap_free\":%lu,"
+                "\"heap_min\":%lu,\"callback_stack_min\":%lu,\"outbox_bytes\":%d}",
+                control_boot_id, (unsigned long)esp_get_free_heap_size(),
+                (unsigned long)esp_get_minimum_free_heap_size(),
+                (unsigned long)uxTaskGetStackHighWaterMark(NULL),
+                (int)esp_mqtt_client_get_outbox_size(client));
+            if (len > 0 && (size_t)len < sizeof(report)) {
+                esp_mqtt_client_publish(client, MQTT_SYSTEM_OUTPUT_TOPIC, report, len, 0, 0);
+            }
         } else if (strcmp(command->valuestring, "incident-log") == 0) {
             incident_log_t snapshot;
             portENTER_CRITICAL(&history_lock);

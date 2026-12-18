@@ -34,7 +34,7 @@ def trial(robot, speed, *, wheels_lifted=False):
             raise RuntimeError("Wheels are not stationary")
         robot.move_backward_speed_distance(speed, 30)
         t0 = time.ticks_ms()
-        last = None
+        settled = None
         for deadline in (0, 20, 200, 550, 1550, 2250, 3000):
             remaining = deadline - time.ticks_diff(time.ticks_ms(), t0)
             if remaining > 0:
@@ -45,10 +45,11 @@ def trial(robot, speed, *, wheels_lifted=False):
             if any(pwm):
                 fault = "Nonzero PWM readback after return"
                 break
-            if deadline >= 550 and max(abs(counts[i]-last[i]) for i in (0, 1)) > 8:
+            if deadline >= 550 and max(abs(counts[i]-settled[i]) for i in (0, 1)) > 8:
                 fault = "Encoder activity after settling interval"
                 break
-            last = counts
+            if deadline == 200:
+                settled = counts
     finally:
         silence(outputs)
     for row in samples:

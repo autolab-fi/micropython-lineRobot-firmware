@@ -58,3 +58,13 @@ From the repository root run
 python3 -m unittest discover -s ports/esp32/tests -p 'test_*stop.py'
 python3 -m unittest discover -s ports/esp32/tests -p test_robot_encoder_api.py
 ```
+
+The bench monitor compares each encoder with the reading at 200 ms.
+Cumulative drift above eight counts on either side also fails the trial.
+This diagnostic runs only on the attended stand. It does not change motor control.
+
+The candidate firmware accepts a memory-status system request. Record heap_free,
+heap_min, callback_stack_min and outbox_bytes before and after each trial in
+the same boot. Values are bytes. The stack minimum describes the current
+callback task. These counters do not measure free MicroPython GC space.
+The reply uses a fixed buffer, QoS 0 and no retain flag.
