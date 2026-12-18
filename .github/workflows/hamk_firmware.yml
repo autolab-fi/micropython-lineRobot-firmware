@@ -63,6 +63,8 @@ jobs:
         run: |
           source esp-idf/export.sh
           tools/test-wifi-switch.sh
+          python3 -m unittest discover -s ports/esp32/tests -p test_robot_encoder_api.py
+          python3 -m unittest discover -s ports/esp32/tests -p test_bench_stop.py
           cc -std=c11 -Wall -Wextra -Werror -fsanitize=address,undefined ports/esp32/tests/test_incident_log.c -o /tmp/test-incident
           /tmp/test-incident
           tools/build-hamk-firmware.sh -j2

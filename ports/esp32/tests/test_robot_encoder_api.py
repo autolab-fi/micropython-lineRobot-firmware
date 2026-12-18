@@ -86,6 +86,59 @@ class EncoderAPI(unittest.TestCase):
         self.counts[:] = [3,-7]
         self.assertEqual((self.robot.encoder_position_left,second.encoder_position_right), (3,7))
 
+    def test_reverse_stop_with_and_without_encoder_observer(self):
+        class Probe(self.module.Robot):
+            def reset_encoders(self):
+                if getattr(self, "observe", False):
+                    self.pair = self.encoder_degrees_left(), self.encoder_degrees_right()
+                    self.snapshots.append(tuple(p.value for p in self.outputs))
+                super().reset_encoders()
+
+        def run(observe, mode):
+            clock = self.module.time
+            now = 0
+            clock.ticks_ms = lambda: now
+            clock.ticks_diff = lambda a, b: a - b
+            robot = Probe(wrad=3.14) if observe else self.module.Robot(wrad=3.14)
+            outputs = robot.in1, robot.in2, robot.in3, robot.in4
+            robot.outputs, robot.snapshots, robot.observe = outputs, [], observe
+            writes = []
+            for index, pin in enumerate(outputs):
+                def write(value, index=index, pin=pin):
+                    pin.value = value
+                    writes.append((now, index, value))
+                pin.duty = write
+
+            def sleep(ms):
+                nonlocal now
+                now += ms
+                if mode == "interrupt" and now >= 90 and any(p.value for p in outputs):
+                    raise KeyboardInterrupt
+                if mode == "complete" and now >= 120 and any(p.value for p in outputs):
+                    self.counts[:] = [-3520, 3520]
+            clock.sleep_ms = sleep
+            if mode == "interrupt":
+                with self.assertRaises(KeyboardInterrupt):
+                    robot.move_backward_speed_distance(65, 30)
+            else:
+                robot.move_backward_speed_distance(65, 30)
+            self.assertTrue(any(v for _, _, v in writes))
+            self.assertEqual([(i, v) for _, i, v in writes[-4:]], [(i, 0) for i in range(4)])
+            self.assertEqual([p.value for p in outputs], [0]*4)
+            if observe:
+                self.assertEqual(robot.snapshots, [(0, 0, 0, 0)]*2)
+                if mode == "complete":
+                    self.assertEqual(robot.pair, (-551, -551))
+            if mode == "timeout":
+                self.assertGreater(now, 12000)
+            if mode == "complete":
+                self.assertLess(now, 1000)
+            return writes
+
+        for mode in ("complete", "interrupt", "timeout"):
+            with self.subTest(mode=mode):
+                self.assertEqual(run(False, mode), run(True, mode))
+
     def test_pwm_starts_disabled(self):
         self.assertEqual(self.pwm_initial_duties, [0,0,0,0])
         self.module.Robot()
