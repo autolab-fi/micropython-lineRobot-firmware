@@ -20,8 +20,18 @@ int main(void) {
     for (unsigned i = 0; i < INCIDENT_CAPACITY; i++) {
         incident_append(&log, UINT32_MAX, INCIDENT_OTA_RESET, UINT16_MAX);
     }
+    incident_log_t stress = log;
+    assert(sizeof(stress) == 104);
+    for (unsigned j = 0; j < 1000000; j++) {
+        incident_append(&stress, j, INCIDENT_WIFI_LOST, 201);
+        assert(incident_valid(&stress) && stress.count == INCIDENT_CAPACITY);
+    }
+    for (unsigned i = 0; i < INCIDENT_CAPACITY; i++) {
+        assert(stress.entries[(stress.next + i) % INCIDENT_CAPACITY].uptime
+            == 1000000 - INCIDENT_CAPACITY + i);
+    }
     int n = incident_format(out, sizeof(out), id, UINT32_MAX, &log);
-    assert(n > 0 && n == (int)strlen(out));
+    assert(n == 356 && n == (int)strlen(out));
     assert(incident_format(out, n, id, UINT32_MAX, &log) == -1);
     assert(incident_format(out, 1, id, 0, &log) == -1);
     log.entries[0].uptime ^= 1;

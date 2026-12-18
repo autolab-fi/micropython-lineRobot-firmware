@@ -28,3 +28,10 @@ preserve this region. A power-on reset, a brownout or an invalid ring discards
 it. This is a bounded diagnostic history, without flash writes, memory dumps,
 credentials or program contents. To investigate a stall record the broker time
 and last camera event separately. A gap without any logged event is inconclusive.
+
+The v1 ring uses 104 bytes of RTC memory. The command handler takes a
+104-byte snapshot and uses a 512-byte output buffer on the stack. The longest
+v1 payload is 356 bytes plus a terminator. This excludes stack frames, the
+MQTT client's QoS 1 outbox and network allocations. Query on demand. Before
+rollout measure minimum free heap, task stack high-water mark and outstanding
+MQTT messages during reconnects on each target.
