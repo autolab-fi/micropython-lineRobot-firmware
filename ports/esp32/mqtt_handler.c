@@ -51,6 +51,21 @@
 #define FIRMWARE_BLUETOOTH_JSON "false"
 #endif
 
+#include "incident_log.h"
+
+static RTC_NOINIT_ATTR incident_log_t history;
+static portMUX_TYPE history_lock = portMUX_INITIALIZER_UNLOCKED;
+static bool history_ready = false;
+
+static void remember(incident_type_t kind, uint16_t detail) {
+    uint32_t now = (uint32_t)(esp_timer_get_time() / 1000ULL);
+    portENTER_CRITICAL(&history_lock);
+    if (history_ready) {
+        incident_append(&history, now, kind, detail);
+    }
+    portEXIT_CRITICAL(&history_lock);
+}
+
 // A boot epoch fences delayed commands; RTC memory carries a Stop receipt across
 // software reset only. MQTT reconnects preserve the epoch and cannot fake reboot.
 static char control_boot_id[17];
@@ -481,6 +496,7 @@ static void rollback_wifi_switch(void) {
     publish_wifi_status(err == ESP_OK ? NULL : "rollback_failed_rebooting");
     if (err != ESP_OK) {
         // Confirmed persistent settings have not changed.
+        remember(INCIDENT_WIFI_ROLLBACK, 0);
         esp_restart();
     }
     mp_network_maintenance_end();
@@ -617,6 +633,7 @@ static void ota_health_check_tick(void)
         ESP_LOGE(TAG, "OTA health check timed out; rebooting to trigger rollback");
         status_led_suspend();
         stop_motors_for_reset();
+        remember(INCIDENT_OTA_ROLLBACK, 0);
         esp_restart();
     }
 }
@@ -780,6 +797,16 @@ static void process_system_input_message(esp_mqtt_client_handle_t client, const 
             && strcmp(command->valuestring, "battery-status") != 0) {
             esp_mqtt_client_publish(client, MQTT_SYSTEM_OUTPUT_TOPIC,
                 "{\"status\":\"error\",\"message\":\"WiFi maintenance in progress\"}", 0, 1, 0);
+        } else if (strcmp(command->valuestring, "incident-log") == 0) {
+            incident_log_t snapshot;
+            portENTER_CRITICAL(&history_lock);
+            snapshot = history;
+            portEXIT_CRITICAL(&history_lock);
+            char report[512];
+            int len = incident_format(report, sizeof(report), control_boot_id, (uint32_t)monotonic_ms(), &snapshot);
+            if (len > 0) {
+                esp_mqtt_client_publish(client, MQTT_SYSTEM_OUTPUT_TOPIC, report, len, 1, 0);
+            }
         } else if (strcmp(command->valuestring, "ping") == 0) {
             char response[256];
             snprintf(response, sizeof(response), "{\"msg\":\"pong\",\"stop_protocol\":1,\"boot_id\":\"%s\",\"stop_request_id\":\"%s\"}", control_boot_id, control_stop_receipt);
@@ -850,6 +877,7 @@ static void process_system_input_message(esp_mqtt_client_handle_t client, const 
                 control_receipt_magic = 0x53544f50;
             }
             stop_motors_for_reset();
+            remember(INCIDENT_COMMAND_RESET, 0);
             esp_restart();
         } else if (strcmp(command->valuestring, "set-coeff") == 0) {
             cJSON *value_f = cJSON_GetObjectItemCaseSensitive(json, "value");
@@ -1304,6 +1332,7 @@ static void perform_ota_update(const char *url)
         esp_mqtt_client_publish(mqtt_client, MQTT_SYSTEM_OUTPUT_TOPIC, 
                                "{\"status\":\"ota_success\",\"restarting\":true}", 0, 1, 0);
         vTaskDelay(pdMS_TO_TICKS(2000)); // Wait for message to be sent
+        remember(INCIDENT_OTA_RESET, 0);
         esp_restart();
     } else {
         // All retries failed
@@ -1362,6 +1391,7 @@ static void wifi_event_handler(void *arg, esp_event_base_t event_base,
         s_recovery.got_ip_ms = 0;
         s_recovery.mqtt_connected_since_ms = 0;
         s_recovery.last_disconnect_reason = disconn ? disconn->reason : -1;
+        remember(INCIDENT_WIFI_LOST, (uint16_t)s_recovery.last_disconnect_reason);
         recovery_note_degradation(1);
         xEventGroupClearBits(s_wifi_event_group, WIFI_CONNECTED_BIT);
 
@@ -1381,6 +1411,7 @@ static void wifi_event_handler(void *arg, esp_event_base_t event_base,
                  (unsigned)backoff_ms,
                  (unsigned)s_recovery.wifi_reconnect_attempt);
     } else if (event_base == IP_EVENT && event_id == IP_EVENT_STA_GOT_IP) {
+        remember(INCIDENT_IP_READY, 0);
         ip_event_got_ip_t *event = (ip_event_got_ip_t *) event_data;
         ESP_LOGI(TAG, "got ip:" IPSTR " gateway:" IPSTR " mask:" IPSTR,
                  IP2STR(&event->ip_info.ip),
@@ -1407,6 +1438,7 @@ static void mqtt_event_handler(void *handler_args, esp_event_base_t base, int32_
     
     switch ((esp_mqtt_event_id_t)event_id) {
     case MQTT_EVENT_CONNECTED:
+        remember(INCIDENT_MQTT_READY, 0);
         ESP_LOGI(TAG, "MQTT_EVENT_CONNECTED");
         s_recovery.mqtt_connected = true;
         s_recovery.mqtt_connected_since_ms = monotonic_ms();
@@ -1433,6 +1465,7 @@ static void mqtt_event_handler(void *handler_args, esp_event_base_t base, int32_
         break;
         
     case MQTT_EVENT_DISCONNECTED:
+        remember(INCIDENT_MQTT_LOST, 0);
         ESP_LOGI(TAG, "MQTT_EVENT_DISCONNECTED");
         s_recovery.mqtt_connected = false;
         s_recovery.mqtt_connected_since_ms = 0;
@@ -1629,6 +1662,11 @@ static void wifi_init_sta()
 // MQTT task running on core 1
 void mqtt_task(void *pvParameter) {
     control_boot_init();
+    esp_reset_reason_t reset_reason = esp_reset_reason();
+    portENTER_CRITICAL(&history_lock);
+    incident_begin(&history, reset_reason == ESP_RST_POWERON || reset_reason == ESP_RST_BROWNOUT, reset_reason);
+    history_ready = true;
+    portEXIT_CRITICAL(&history_lock);
     ESP_LOGI(TAG, "Starting MQTT task on core %d", xPortGetCoreID());
 
     const esp_partition_t *running = esp_ota_get_running_partition();
@@ -1711,6 +1749,7 @@ void mqtt_task(void *pvParameter) {
             s_recovery.recovery_guard = true;
             s_recovery.last_recovery_action_tick = now;
             recovery_note_degradation(2);
+            remember(INCIDENT_WIFI_RESTART, 0);
             ESP_LOGW(TAG, "Recovery L2: WiFi reinit after %u ms without IP", (unsigned)elapsed_ms_since(s_recovery.last_ip_tick));
             esp_wifi_disconnect();
             esp_wifi_stop();
@@ -1724,6 +1763,7 @@ void mqtt_task(void *pvParameter) {
             s_recovery.recovery_guard = true;
             s_recovery.last_recovery_action_tick = now;
             recovery_note_degradation(3);
+            remember(INCIDENT_MQTT_RESTART, 0);
             ESP_LOGW(TAG, "Recovery L3: MQTT client restart after %u ms disconnected", (unsigned)elapsed_ms_since(s_recovery.last_mqtt_disconnect_tick));
             restart_mqtt_client();
         }
@@ -1740,6 +1780,7 @@ void mqtt_task(void *pvParameter) {
                 s_recovery.recovery_level = 4;
                 ESP_LOGE(TAG, "Recovery L4: restarting device after %llu ms outage", (unsigned long long)outage_elapsed_ms);
                 stop_motors_for_reset();
+                remember(INCIDENT_OFFLINE_RESET, 0);
                 esp_restart();
             }
         }

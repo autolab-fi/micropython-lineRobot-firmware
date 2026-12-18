@@ -1,0 +1,36 @@
+#include <assert.h>
+#include "../incident_log.h"
+
+int main(void) {
+    incident_log_t log;
+    memset(&log, 0xff, sizeof(log));
+    incident_begin(&log, false, 1);
+    assert(log.count == 1 && incident_valid(&log));
+    incident_append(&log, 123, INCIDENT_WIFI_LOST, 201);
+    incident_begin(&log, false, 3);
+    char out[512];
+    const char *id = "0123456789abcdef";
+    assert(incident_format(out, sizeof(out), id, 87, &log) > 0);
+    assert(strstr(out, "[[0,1,1],[123,2,201],[0,1,3]]}"));
+    for (unsigned i = 0; i < 17; i++) {
+        incident_append(&log, i, INCIDENT_MQTT_LOST, 0);
+    }
+    assert(incident_format(out, sizeof(out), id, 100, &log) > 0);
+    assert(strstr(out, "[[5,4,0]") && strstr(out, "[16,4,0]]}"));
+    for (unsigned i = 0; i < INCIDENT_CAPACITY; i++) {
+        incident_append(&log, UINT32_MAX, INCIDENT_OTA_RESET, UINT16_MAX);
+    }
+    int n = incident_format(out, sizeof(out), id, UINT32_MAX, &log);
+    assert(n > 0 && n == (int)strlen(out));
+    assert(incident_format(out, n, id, UINT32_MAX, &log) == -1);
+    assert(incident_format(out, 1, id, 0, &log) == -1);
+    log.entries[0].uptime ^= 1;
+    assert(!incident_valid(&log));
+    incident_begin(&log, false, 5);
+    assert(log.count == 1);
+    log.next = 65535;
+    assert(!incident_valid(&log));
+    incident_begin(&log, false, 4);
+    incident_begin(&log, true, 1);
+    assert(log.count == 1 && log.entries[0].detail == 1);
+}

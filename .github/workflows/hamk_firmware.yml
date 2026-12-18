@@ -57,6 +57,8 @@ jobs:
         run: |
           source esp-idf/export.sh
           tools/test-wifi-switch.sh
+          cc -std=c11 -Wall -Wextra -Werror -fsanitize=address,undefined ports/esp32/tests/test_incident_log.c -o /tmp/test-incident
+          /tmp/test-incident
           tools/build-hamk-firmware.sh -j2
 
       - name: Create immutable firmware package
