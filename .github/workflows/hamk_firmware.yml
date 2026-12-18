@@ -26,8 +26,14 @@ concurrency:
 jobs:
   build-sign:
     runs-on: ubuntu-latest
+    env:
+      IDF_VER: v5.4.1
+      PYTHON_VER: "3.11"
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ env.PYTHON_VER }}
 
       - id: idf_ver
         name: Read ESP-IDF version
