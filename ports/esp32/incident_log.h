@@ -1,13 +1,14 @@
 #ifndef ONDROID_INCIDENT_LOG_H
 #define ONDROID_INCIDENT_LOG_H
 
+#include "restart_source.h"
 #include <stdbool.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <string.h>
 
 // Never put payloads, WiFi settings or client identifiers in retained memory.
-#define INCIDENT_MAGIC 0x494e4302u
+#define INCIDENT_MAGIC 0x494e4303u
 #define RESET_HISTORY_SIZE 4
 #define INCIDENT_CAPACITY 12
 typedef enum {
@@ -29,6 +30,7 @@ typedef struct {
     uint16_t next;
     uint16_t count;
     uint16_t reasons[RESET_HISTORY_SIZE]; // newest boot first
+    uint8_t sources[RESET_HISTORY_SIZE];
     uint8_t reason_count;
     uint8_t reason_check;
     incident_t entries[INCIDENT_CAPACITY];
@@ -43,6 +45,7 @@ static inline uint8_t reset_history_check(const incident_log_t *log) {
     uint8_t check = log->reason_count ^ 0x5a;
     for (unsigned i = 0; i < log->reason_count; i++) {
         check = (uint8_t)((check << 1) | (check >> 7));
+        check ^= log->sources[i];
         check ^= (uint8_t)(log->reasons[i] ^ (log->reasons[i] >> 8));
     }
     return check;
@@ -75,7 +78,7 @@ static inline void incident_append(incident_log_t *log, uint32_t uptime, inciden
     }
 }
 
-static inline void incident_begin(incident_log_t *log, bool cold, uint16_t reason) {
+static inline void incident_begin(incident_log_t *log, bool cold, uint16_t reason, uint8_t source) {
     if (cold || !incident_valid(log)) {
         memset(log, 0, sizeof(*log));
         log->magic = INCIDENT_MAGIC;
@@ -84,8 +87,10 @@ static inline void incident_begin(incident_log_t *log, bool cold, uint16_t reaso
         log->reason_count++;
     }
     for (unsigned i = log->reason_count - 1; i > 0; i--) {
+        log->sources[i] = log->sources[i - 1];
         log->reasons[i] = log->reasons[i - 1];
     }
+    log->sources[0] = source;
     log->reasons[0] = reason;
     log->reason_check = reset_history_check(log);
     incident_append(log, 0, INCIDENT_BOOT, reason);
@@ -103,6 +108,14 @@ static inline int incident_format(char *buf, size_t cap, const char *boot, uint3
     }
     for (unsigned i = 0; i < log->reason_count; i++) {
         int written = snprintf(buf + n, cap - n, "%s%u", i ? "," : "", (unsigned)log->reasons[i]);
+        if (written < 0 || (size_t)written >= cap - n) {
+            return -1;
+        }
+        n += written;
+    }
+    for (unsigned i = 0; i < log->reason_count; i++) {
+        int written = snprintf(buf + n, cap - n, "%s%u", i ? "," : "],\"restart_sources\":[",
+            (unsigned)log->sources[i]);
         if (written < 0 || (size_t)written >= cap - n) {
             return -1;
         }

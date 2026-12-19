@@ -1,3 +1,4 @@
+#include "restart_source.h"
 #include "micropython_task.h"
 #include <stdio.h>
 #include <string.h>
@@ -196,7 +197,7 @@ void mp_user_code_request_soft_interrupt(void) {
 
 void mp_user_code_request_hard_restart(void) {
     ESP_LOGE(TAG, "User code timeout: code did not exit after grace period, restarting");
-    esp_restart();
+    ondroid_restart(RESTART_TIMEOUT);
 }
 
 void mp_user_code_guard_task(void *pvParameter) {
@@ -259,7 +260,7 @@ void mp_task(void *pvParameter) {
     void *mp_task_heap = MP_PLAT_ALLOC_HEAP(MICROPY_GC_INITIAL_HEAP_SIZE);
     if (mp_task_heap == NULL) {
         printf("mp_task_heap allocation failed!\n");
-        esp_restart();
+        ondroid_restart(RESTART_MP_HEAP);
     }
 
 soft_reset:

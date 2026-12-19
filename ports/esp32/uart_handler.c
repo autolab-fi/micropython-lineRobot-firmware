@@ -1,3 +1,4 @@
+#include "restart_source.h"
 #include "uart_handler.h"
 #include "settings_manager.h"
 #include "micropython_task.h"
@@ -81,7 +82,7 @@ void process_uart_command(const char* command) {
     
     // Check for reset command
     if (strcmp(command, "reset;") == 0) {
-        esp_restart();
+        ondroid_restart(RESTART_UART);
         return;
     }
     

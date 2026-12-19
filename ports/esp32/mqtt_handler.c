@@ -1,3 +1,4 @@
+#include "restart_source.h"
 #include "mqtt_handler.h"
 #include "settings_manager.h"
 #include "wifi_switch.h"
@@ -55,6 +56,12 @@
 #include "incident_log.h"
 
 static RTC_NOINIT_ATTR incident_log_t history;
+static RTC_NOINIT_ATTR volatile uint32_t restart_cookie;
+
+void ondroid_restart(restart_source_t source) {
+    restart_cookie = RESTART_COOKIE | (uint32_t)source;
+    esp_restart();
+}
 static portMUX_TYPE history_lock = portMUX_INITIALIZER_UNLOCKED;
 static bool history_ready = false;
 
@@ -498,7 +505,7 @@ static void rollback_wifi_switch(void) {
     if (err != ESP_OK) {
         // Confirmed persistent settings have not changed.
         remember(INCIDENT_WIFI_ROLLBACK, 0);
-        esp_restart();
+        ondroid_restart(RESTART_WIFI_ROLLBACK);
     }
     mp_network_maintenance_end();
 }
@@ -635,7 +642,7 @@ static void ota_health_check_tick(void)
         status_led_suspend();
         stop_motors_for_reset();
         remember(INCIDENT_OTA_ROLLBACK, 0);
-        esp_restart();
+        ondroid_restart(RESTART_OTA_ROLLBACK);
     }
 }
 
@@ -891,7 +898,7 @@ static void process_system_input_message(esp_mqtt_client_handle_t client, const 
             }
             stop_motors_for_reset();
             remember(INCIDENT_COMMAND_RESET, 0);
-            esp_restart();
+            ondroid_restart(RESTART_COMMAND);
         } else if (strcmp(command->valuestring, "set-coeff") == 0) {
             cJSON *value_f = cJSON_GetObjectItemCaseSensitive(json, "value");
             cJSON *name_f = cJSON_GetObjectItemCaseSensitive(json, "name");
@@ -1346,7 +1353,7 @@ static void perform_ota_update(const char *url)
                                "{\"status\":\"ota_success\",\"restarting\":true}", 0, 1, 0);
         vTaskDelay(pdMS_TO_TICKS(2000)); // Wait for message to be sent
         remember(INCIDENT_OTA_RESET, 0);
-        esp_restart();
+        ondroid_restart(RESTART_OTA);
     } else {
         // All retries failed
         ESP_LOGE(TAG, "OTA update failed after %d attempts", OTA_MAX_RETRIES);
@@ -1677,7 +1684,10 @@ void mqtt_task(void *pvParameter) {
     control_boot_init();
     esp_reset_reason_t reset_reason = esp_reset_reason();
     portENTER_CRITICAL(&history_lock);
-    incident_begin(&history, reset_reason == ESP_RST_POWERON || reset_reason == ESP_RST_BROWNOUT, reset_reason);
+    uint8_t source = restart_source(restart_cookie, reset_reason == ESP_RST_SW);
+    restart_cookie = 0;
+    incident_begin(&history, reset_reason == ESP_RST_POWERON || reset_reason == ESP_RST_BROWNOUT,
+        reset_reason, source);
     history_ready = true;
     portEXIT_CRITICAL(&history_lock);
     ESP_LOGI(TAG, "Starting MQTT task on core %d", xPortGetCoreID());
@@ -1794,7 +1804,7 @@ void mqtt_task(void *pvParameter) {
                 ESP_LOGE(TAG, "Recovery L4: restarting device after %llu ms outage", (unsigned long long)outage_elapsed_ms);
                 stop_motors_for_reset();
                 remember(INCIDENT_OFFLINE_RESET, 0);
-                esp_restart();
+                ondroid_restart(RESTART_OFFLINE);
             }
         }
 #endif

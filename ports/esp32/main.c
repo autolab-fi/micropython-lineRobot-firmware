@@ -1,3 +1,4 @@
+#include "restart_source.h"
 #include <stdio.h>
 #include <string.h>
 #include <stdarg.h>
@@ -130,7 +131,7 @@ void MICROPY_ESP_IDF_ENTRY(void) {
     // Initialize settings first
     if (settings_init() != ESP_OK) {
         ESP_LOGE(TAG, "Failed to initialize settings");
-        esp_restart();
+        ondroid_restart(RESTART_SETTINGS);
     }
     
     
@@ -153,14 +154,14 @@ void MICROPY_ESP_IDF_ENTRY(void) {
     mqtt_print_stream = xStreamBufferCreate(1024, 1);
     if (mqtt_print_stream == NULL) {
         ESP_LOGE(TAG, "Failed to create MQTT print stream");
-        esp_restart();
+        ondroid_restart(RESTART_STREAM);
     }
     
     // Create queue for Python code communication between tasks
     python_code_queue = xQueueCreate(10, sizeof(char*));
     if (python_code_queue == NULL) {
         ESP_LOGE(TAG, "Failed to create Python code queue");
-        esp_restart();
+        ondroid_restart(RESTART_QUEUE);
     }
 
     // Initialize watchdog

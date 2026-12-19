@@ -30,6 +30,7 @@
 // This file is never compiled standalone, it's included directly from
 // extmod/modmachine.c via MICROPY_PY_MACHINE_INCLUDEFILE.
 
+#include "restart_source.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "esp_mac.h"
@@ -280,10 +281,10 @@ MP_NORETURN void machine_bootloader_rtc(void) {
     #endif
     #if !CONFIG_IDF_TARGET_ESP32P4
     REG_WRITE(RTC_CNTL_OPTION1_REG, RTC_CNTL_FORCE_DOWNLOAD_BOOT);
-    esp_restart();
+    ondroid_restart(RESTART_BOOTLOADER);
     #else
     REG_WRITE(LP_SYSTEM_REG_SYS_CTRL_REG, LP_SYSTEM_REG_FORCE_DOWNLOAD_BOOT);
-    esp_restart();
+    ondroid_restart(RESTART_BOOTLOADER);
     #endif
 }
 #endif
@@ -344,7 +345,7 @@ static mp_obj_t machine_wake_pins(void) {
 static MP_DEFINE_CONST_FUN_OBJ_0(machine_wake_pins_obj, machine_wake_pins);
 
 MP_NORETURN static void mp_machine_reset(void) {
-    esp_restart();
+    ondroid_restart(RESTART_MACHINE);
 }
 
 static mp_obj_t mp_machine_unique_id(void) {
