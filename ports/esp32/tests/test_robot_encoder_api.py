@@ -50,6 +50,31 @@ class EncoderAPI(unittest.TestCase):
         self.module.Robot._load_config = lambda _: dict(config)
         self.robot = self.module.Robot()
 
+    def test_forward_trim_is_local_to_forward_distance(self):
+        for trim, factor in [(11, .011), (-11, -.011), (0, 0), (21, 0), (-21, 0),
+                             (True, 0), ("11", 0), (11.5, 0)]:
+            with self.subTest(trim=trim):
+                robot = self.module.Robot(fwd_trim=trim)
+                self.assertEqual(robot._forward_trim, factor)
+                robot.encoder_radian_left = lambda: 5.
+                robot.encoder_radian_right = lambda: 5.
+                self.module.time.ticks_diff = lambda a, b: 0
+                robot.compute_pid_angle_motor = lambda *args: (0, 0, 0, 0)
+                class Sampled(Exception):
+                    pass
+                with patch.object(robot, '_apply_progress_correction', side_effect=Sampled) as probe:
+                    for move, correction in [(robot.move_forward_speed_distance, factor),
+                                             (robot.move_backward_speed_distance, 0)]:
+                        with self.assertRaises(Sampled):
+                            move(40, 30)
+                        self.assertEqual(probe.call_args.args[2:],
+                                         (5*(1+correction), 5*(1-correction)))
+                        self.assertEqual(robot.encoder_radian_left(), 5.)
+                        self.assertEqual(robot.encoder_radian_right(), 5.)
+                        self.assertEqual([robot.in1.value, robot.in2.value,
+                                          robot.in3.value, robot.in4.value], [0]*4)
+        self.assertEqual(self.robot._forward_trim, 0)
+
     def test_live_counts_and_units(self):
         self.counts[:] = [2300, 1150]
         self.assertEqual(self.robot.encoder_degrees_left(), 360)

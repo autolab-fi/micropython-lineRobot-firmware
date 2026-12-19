@@ -5,6 +5,13 @@
 #include <stddef.h>
 
 int main(void) {
+    const coefficient_spec_t *trim = find_coefficient_spec("fwd_trim");
+    assert(validate_coefficient_value(trim, "int", 11));
+    assert(validate_coefficient_value(trim, "int", -20));
+    assert(!validate_coefficient_value(trim, "float", 11));
+    assert(!validate_coefficient_value(trim, "int", -21));
+    assert(!validate_coefficient_value(trim, "int", 21));
+    assert(!validate_coefficient_value(trim, "int", 1.5));
     const coefficient_spec_t *wrad = find_coefficient_spec("wrad");
     assert(validate_coefficient_value(wrad, "float", 3.05));
     assert(!validate_coefficient_value(wrad, "float", 30.5));

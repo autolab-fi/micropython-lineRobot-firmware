@@ -77,6 +77,9 @@ class Robot:
     
     def _init_params(self, config):
         # Physical parameters
+        # Signed parts per thousand. Old settings and invalid overrides are neutral.
+        trim = config.get("fwd_trim", 0)
+        self._forward_trim = trim / 1000 if type(trim) is int and -20 <= trim <= 20 else 0
         self.RADIUS_WHEEL = config["wrad"]
         self.distance_between_wheel_and_center = config["wdist"] / 2
         self.pulses_per_revolution = config["er"]
@@ -472,6 +475,11 @@ class Robot:
 
                 angle_left = self.encoder_radian_left()
                 angle_right = self.encoder_radian_right()
+                # Only forward distance control uses corrected wheel progress.
+                # Preserve raw telemetry, reverse, turns and direct motor control.
+                if self._forward_trim:
+                    angle_left *= 1 + self._forward_trim
+                    angle_right *= 1 - self._forward_trim
                 if c % 10 == 0 and self.debug:
                     print(f"Target: {self.target_angle:.2f}, Left: {angle_left:.2f}, Right: {angle_right:.2f}, integralL: {self.integral_ang_left:.2f}, integralR: {self.integral_ang_right:.2f}, prevErrL: {self.previous_err_ang_left:.2f}, prevErrR: {self.previous_err_ang_right:.2f}")
                 c += 1
